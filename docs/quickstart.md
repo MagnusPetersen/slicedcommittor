@@ -2,139 +2,110 @@
 
 ## Install
 
+From the repository root, install the library in a Python 3.10 or newer
+environment. The core dependencies are JAX, NumPy and SciPy.
+
 ```bash
-pip install sliced-committor              # jax, numpy, scipy
-pip install sliced-committor[umbrella]    # + mdtraj, pymbar (umbrella-sampling data)
-pip install sliced-committor[examples]    # + matplotlib (the example scripts)
-pip install sliced-committor[dev]         # everything, plus ruff, pytest, sphinx
+python -m pip install .
 ```
 
-The JAX build (`jax[cpu]`, `jax[cuda12]`, ...) is yours to choose. Float64
-is required: the weight solve inverts a Gram matrix whose condition number
-reaches `1e12`, and the library raises if `jax_enable_x64` is off.
+Use `python -m pip install ".[umbrella]"` for trajectory I/O and MBAR, or
+`python -m pip install ".[examples]"` for the plotting examples.
 
-## What the library needs from you
+## Fit and evaluate
 
-**Samples: an `(N, dim)` float64 array from the equilibrium ensemble.**
-The committor is the minimiser of the Dirichlet form over the equilibrium
-density, so the density is what the fit reads, and the samples must
-represent it: a long unbiased trajectory, or a biased ensemble with its
-reweighting weights. The feature space is yours: Cartesian coordinates,
-torsion sines and cosines, distances, anything that resolves the
-transition. The cost is linear in `dim`, so a full torsion representation
-is affordable; the price of many uninformative dimensions is a halo around
-the projected states, which `boundary_quantile` treats
-([settings](settings.md)).
-
-**States: two boolean masks, `in_A` and `in_B`.** The frames inside the
-two metastable states. The masks must be disjoint and both populated: the
-solve constrains the committor to average 0 over A and 1 over B, and those
-averages need frames behind them. Define each state as the core of its
-basin, a ball or an ellipsoid in a few coordinates that identify it, and
-leave everything else unlabelled; the committor between the states is what
-the fit produces.
-
-**Weights, when the ensemble is biased.** `sample_weights`, one per frame,
-summing to one. MBAR or WHAM weights of umbrella-sampling data come from
-`sliced_committor.umbrella.reweight`.
-
-**Time order.** The default regularisation deals the frames into
-contiguous, basin-stratified blocks and compares Gram matrices built from
-alternate blocks; the block bootstrap resamples contiguous blocks. Both
-rely on consecutive frames being consecutive in time. Concatenate
-independent trajectories end to end, mark the joins with `run_ids` where an
-estimator takes them, and never shuffle.
-
-**Float64.** Enable `jax_enable_x64` before building any array.
-
-## The committor in one call
+Each row of `samples` is a configuration. The two boolean masks must be
+disjoint and each must include at least one sample. A frame outside both
+states has two false labels. Enable float64 before fitting because the
+weight solve can be ill-conditioned.
 
 ```python
 import jax
+import numpy as np
+from sliced_committor import fit
 
 jax.config.update("jax_enable_x64", True)
+model = fit(samples, in_A=in_A, in_B=in_B)
+values = model(points)
+gradient = jax.grad(model)(points[0])
+```
 
-from sliced_committor import committor_gradient, fit_committor, rescale_transition
+The result stores one-dimensional profiles, their weights and a fitted
+map. Evaluating a point by itself gives the same prediction as evaluating
+it in a batch. Neither call needs the training data.
 
-q, fit = fit_committor(
-    samples, in_A=in_A, in_B=in_B, n_directions=256, n_bins=200, seed=0, return_details=True
+## Trial and final committor
+
+```python
+trial = model.trial(points)
+values = np.interp(trial, model.edges, model.heights)
+flux = model.variational_flux
+```
+
+The interpolation above illustrates what `model(points)` does in JAX.
+The map uses 25 equal-count bins by default. Change `level_bins` in
+`fit` to adjust this resolution. Its knots depend on the training data.
+
+The fit enforces basin *means*. Individual predictions can fall outside
+the unit interval. For display or scoring, clip the final values and set
+known basin labels explicitly. Use the original smooth pieces to compute
+gradients.
+
+```python
+display = np.clip(model(samples), 0.0, 1.0)
+display[in_A], display[in_B] = 0.0, 1.0
+```
+
+The variational flux is expressed in the metric of the fit. A physical
+rate also needs a time scale and the starting population. See [rates](rates.md).
+
+## Molecular systems
+
+Pass a symmetric positive semidefinite `feature_metric` if the diffusion
+in feature space is anisotropic. For biased ensembles supply nonnegative
+frame weights that sum to one. The weights enter the slice histograms,
+the energy and the level map. The basin means are unweighted.
+
+For multiple trajectories or umbrella windows, use a unique run label
+for each independent stretch. Preserve frame order inside each run. The
+filter then splits each run into contiguous blocks.
+
+```python skip
+from sliced_committor import fit, molecular_settings
+
+model = fit(
+    features,
+    in_A=in_A,
+    in_B=in_B,
+    settings=molecular_settings(),
+    sample_weights=weights,
+    run_ids=runs,
+    feature_metric=metric,
 )
-q_vals = q(points)  # (P,) committor values, clipped to [0, 1]
-q_snapped = q(samples, in_A=in_A, in_B=in_B)  # exactly 0 on A and 1 on B
-grad_q = committor_gradient(q, points)  # (P, dim)
-q_figure = rescale_transition(q_snapped, in_A, in_B)  # the paper's affine post-processor for figures
 ```
 
-The callable is a pure function of `x`: `jax.grad(q)` differentiates it,
-and it holds only the slice basis and the weights, not the samples it was
-fitted on. Passing the state masks with the points snaps the values to the
-boundary conditions. `rescale_transition` stretches the transition region
-of an evaluated batch so that its extremes are exactly 0 and 1; it is a
-property of the batch, which is why it is a function and not an option of
-the callable.
+The common molecular preset uses 2,048 directions and seed 0.
+`molecular_settings(n_directions=1024)` changes only the number of slices.
+The preset deliberately omits the uniform component, so the sampler warns
+about coverage. It does not construct molecular features, assign basins
+or choose the diffusion tensor. The [settings guide](settings.md) gives
+the full list.
 
-## What came back
+## Existing analyses
 
-`fit` is a `CommittorFit` with three fields: the callable, the slice basis
-and the weights.
-
-`fit.result`, a `SlicedCommittorResult`, is the slice basis: the
-`directions (M, dim)`, the 1D grids `slice_coords`, the 1D free energies
-`free_energies` (as `-log rho`), the 1D committors `committors_1d`, the
-projected samples `projected_samples (M, N)`, and per slice the
-`boundary_errors` and the `valid_mask` (True where the 1D solve is finite).
-`fit.result.summary()` prints the essentials.
-
-`fit.weights`, a `Weights`, is the solved combination and what the solve
-knows about it: the weights `w (M,)` and the bias `c`, the
-`dirichlet_energy`, the `moment_gap` and the representation gate `cond`,
-the `heldout_cap` when requested, and a `diagnostics` dict with the basin
-moments and the constraint checks.
+`fit_committor` retains its original behaviour. It clips the trial values
+and supports optional basin masks. Use this lower-level route to inspect
+the slice basis, try a different ridge, or bootstrap the weights.
 
 ```python
-print(fit.result.summary())
-print(fit.weights.dirichlet_energy)  # w^T G w, the variational objective: lower is better
-print(fit.weights.moment_gap, fit.weights.cond)  # the basin-moment gap and the representation gate
-print(fit.weights.diagnostics["mu_A_check"], fit.weights.diagnostics["mu_B_check"])  # ~0 and ~1
+from sliced_committor import fit_committor
+
+clipped, details = fit_committor(samples, in_A=in_A, in_B=in_B, return_details=True)
+print(details.result.summary())
+print(details.weights.dirichlet_energy)
 ```
 
-## Reading the fit
-
-Look at three things, in this order.
-
-1. **The boundary errors**, `fit.result.boundary_errors`. Each slice's 1D
-   committor misses its boundary values by `eps_j = <q_j>_A + <1 - q_j>_B`.
-   A slice with a small error is one whose direction separates the states;
-   the aggregate constraint repairs the rest. When every slice is bad, the
-   features do not resolve the states or the states overlap.
-2. **The representation gate**, `fit.weights.cond`. It is the moment gap
-   relative to the basin moments' own scale, and it collapses when no
-   combination of the slices separates the states; the solve then raises
-   `RepresentationError` (pass `raise_on_degenerate=False` to get the
-   degenerate weights back and inspect them).
-3. **The Dirichlet energy**, `fit.weights.dirichlet_energy`. The
-   variational objective of the committor that was built: lower is closer
-   to the true committor. It compares fits of the same data within one
-   trial space (the same directions, bins and metric).
-   [Settings](settings.md) explains how the held-out cap compares trial
-   spaces and how the block bootstrap puts an error bar on any of these.
-
-## Step by step
-
-`fit_committor` is three calls, and taking them one at a time lets you
-reuse the slice basis: solve the weights under another rule, bootstrap
-them, or inspect the slices.
-
-```python
-from sliced_committor import build_committor, compute_sliced_committor, solve_weights
-
-result = compute_sliced_committor(samples, in_A=in_A, in_B=in_B, n_directions=256, n_bins=200, seed=0)
-weights = solve_weights(result)  # tikhonov="halfset_eigen"
-q = build_committor(result, weights)
-```
-
-## Next
-
-[Theory](theory.md) explains what each of these objects is and why the fit
-needs no dynamics; [settings](settings.md) goes through every setting and
-the label-free ways to choose it; [rates](rates.md) turns `q` into a rate.
+The diagnostic route stores all projections. The high-level `fit`
+processes directions and frames in blocks. It retains a square Gram
+matrix during fitting, so doubling the number of directions quadruples
+the storage needed for that matrix.

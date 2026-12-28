@@ -61,6 +61,10 @@ sample in disguise.
 
 ## The rate bundle
 
+`fit_and_rate` is a general workflow based on the trial function. For the
+paper's final map, pass the reweighted features to `fit`. The [rates
+guide](rates.md) describes the separate physical rate calculation.
+
 ```python
 from sliced_committor.umbrella import fit_and_rate
 
@@ -84,7 +88,7 @@ D_s, tau_int = out["D_s"]["value"], out["D_s"]["tau_int"]
    or measure it yourself with a window selection, below);
 4. builds the pair `{D_q, pi}` for every constructor in `diffusion=` and
    reduces it every way in `reductions=`:
-   * `"cvmap"`, the default and the paper's route: `D_s` mapped into
+   * `"cvmap"`, the default: `D_s` mapped into
      committor space through the Jacobian, with the CV's gradient from
      `linear_response_grad_sq`; `bridge_metric=` applies one metric to
      both gradients;
@@ -94,7 +98,7 @@ D_s, tau_int = out["D_s"]["value"], out["D_s"]["tau_int"]
      needs a diffusive regime the committor of a slow system lacks;
    * `reductions=("plateau", "harmonic", "arithmetic")` by default,
      `"local"` on request, and `"variational"`, the band-free read-off of
-     `variational_flux` (the paper's), with `diffusion=("cvmap",)`;
+     `variational_flux`, with `diffusion=("cvmap",)`;
 5. computes the committor-free Kramers baseline along the progress
    coordinate.
 

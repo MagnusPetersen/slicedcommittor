@@ -35,9 +35,14 @@ def _compute_derivative_matrix(slice_coords, committors_1d, projected_samples):
 @jit
 def _assemble_gram_matrix(F, W, cos_matrix):
     """``G = cos_matrix * (F sqrt(W)) (F sqrt(W))^T``, in ``cos_matrix``'s dtype."""
-    F_scaled = F * jnp.sqrt(W)[None, :]
-    gram_inner = F_scaled @ F_scaled.T
-    return cos_matrix * gram_inner.astype(cos_matrix.dtype)
+    return cos_matrix * _slope_gram(F, W).astype(cos_matrix.dtype)
+
+
+@jit
+def _slope_gram(F, W):
+    """Unnormalised contribution from any block of frames."""
+    scaled = F * jnp.sqrt(W)[None, :]
+    return scaled @ scaled.T
 
 
 # ---------------------------------------------------------------------------

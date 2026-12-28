@@ -5,7 +5,7 @@
 * :func:`committor_grad_sq`: the iso-committor mean squared gradient
   ``<grad q^T M grad q | q>`` by the co-area identity, one autodiff pass.
 * :func:`committor_diffusion_from_cv`: the Jacobian map of a diffusion measured
-  along a collective variable into committor space, the paper's route.
+  along a collective variable into committor space.
 * :func:`linear_response_grad_sq`: the collective variable's mean squared
   gradient that the map divides by, with its caveat.
 * :func:`committor_diffusion_from_cv_reparam`: the same map through the
@@ -19,7 +19,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from ..core.committor import _batched
+from ..core.committor import _POINT_BATCH, _batched
 from ._coordinate import Profile
 from ._numerics import bin_grid, density_histogram, normalize_weights, per_frame
 
@@ -85,7 +85,7 @@ def _grad_sq(grads, metric):
     raise ValueError(f"metric must be None, (d,) diagonal or (d, d); got ndim {M.ndim}")
 
 
-def _values_and_grad_sq(committor, samples, metric=None):
+def _values_and_grad_sq(committor, samples, metric=None, *, batch_size=_POINT_BATCH):
     """``q(x_n)`` and ``grad q^T M grad q`` at every sample, one batched autodiff
     pass; the ``(batch, d)`` gradients are reduced before the next batch."""
     vg = jax.vmap(jax.value_and_grad(committor))
@@ -94,7 +94,7 @@ def _values_and_grad_sq(committor, samples, metric=None):
         vals, grads = vg(points)
         return vals, _grad_sq(grads, metric)
 
-    vals, g = _batched(one, jnp.asarray(samples))
+    vals, g = _batched(one, jnp.asarray(samples), batch_size)
     return np.asarray(vals, dtype=np.float64), np.asarray(g, dtype=np.float64)
 
 

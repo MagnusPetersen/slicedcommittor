@@ -1,17 +1,43 @@
 # Settings, diagnostics and uncertainty
 
-The defaults are the paper's. This page goes through what each setting
-does, when to change it, and how to tell without a reference committor
-whether a change helped.
+## Choose a fit
+
+`fit` uses uniform directions by default. `molecular_settings()` supplies
+one preset for all three molecular systems in the paper.
+
+| Parameter | Default | Molecular preset |
+|---|---:|---:|
+| Directions | 256 | 2,048 |
+| Seed | 42 | 0 |
+| Slice bins | 200 equal-count | 10 equal-width |
+| Draw | Uniform | Fisher LDA cone |
+| Mean cosine, uniform fraction, LDA shrinkage | Inactive | 0.4, 0, 0.1 |
+| Minimum count, density floor | 10, 1e-6 | 10, 1e-6 |
+| Absorption strength | 1e12 | 1e12 |
+| Final map | 25 equal-count bins | 25 equal-count bins |
+
+The two-dimensional Wolfe-Quapp example uses a separate configuration.
+To vary the number of directions in the molecular preset, use
+`molecular_settings(n_directions=4096)`. For a custom configuration
+pass a `FitSettings` instance to `fit`.
+
+The paper selected the shared molecular settings by comparing changes
+in the fitted committor between consecutive held-out frames. Each fit
+used four of five time blocks. The score combined the three systems
+without using a reference committor or rate. The number of slices was set
+by computational cost.
+
+The diagnostics below use the lower-level `fit_committor` interface with
+`return_details=True`. The examples call the returned object `details`.
 
 ## What to look at
 
 | number | where | what it says |
 |---|---|---|
-| boundary error per slice | `fit.result.boundary_errors` | how well each direction separates the states: the raw material of the fit |
-| representation gate | `fit.weights.cond` | whether any combination of the slices separates the states; the solve raises below `1e-6` |
-| Dirichlet energy | `fit.weights.dirichlet_energy` | the objective; ranks fits of the same data within one trial space |
-| held-out cap and gap | `fit.weights.heldout_cap` with `heldout_cap=True` | the objective read out of sample; ranks trial spaces; the gap is the overfitting guard |
+| boundary error per slice | `details.result.boundary_errors` | how well each direction separates the states: the raw material of the fit |
+| representation gate | `details.weights.cond` | whether any combination of the slices separates the states; the solve raises below `1e-6` |
+| Dirichlet energy | `details.weights.dirichlet_energy` | the objective; ranks fits of the same data within one trial space |
+| held-out cap and gap | `details.weights.heldout_cap` with `heldout_cap=True` | the objective read out of sample; ranks trial spaces; the gap is the overfitting guard |
 | flux flatness | `rate["flatness"]`, `flux_flatness` | how constant the reactive flux is along `q`; the end-to-end quality score, after a rate |
 | bootstrap spread | `bootstrap_weights` | statistical error bars on all of the above (variance only) |
 
@@ -21,19 +47,17 @@ the same weights.
 
 ## Features and the metric
 
-The Dirichlet form asserts a diffusion tensor in the space the samples live
-in, the identity by default. Torsion features `(sin phi, cos phi)` are not
-Cartesian coordinates, and the identity is wrong for them: a torsion peaked
-near `-60` degrees has `<cos^2> ~ 0.25` against `<sin^2> ~ 0.75`, so its
-two features carry diffusion in a ratio near 3 to 1. The pull-back metric
-`Mbar = <J M0 J^T>` from the Cartesian Jacobian of the features corrects
-this. It enters the Gram matrix through `theta_j^T Mbar theta_k` only, so
-the slices are untouched and only the optimal combination moves. Build it
-once from the trajectory's coordinates and the torsions' atom quadruples
-and pass it as `feature_metric=`:
+The metric sets the shape of the diffusion tensor in the chosen features.
+It enters the Gram matrix and the final level map. The molecular fits use
+the average projected tensor `<J P J^T>`, where `J` is the Jacobian of the
+torsion features and `P` projects out constrained motions. The reproduction
+package computes that projection for each system.
+
+For an unconstrained Cartesian model with torsion features, the following
+example constructs the metric from atom coordinates and torsion indices.
 
 ```python skip
-from sliced_committor import AngleSign, sincos_pullback_metric
+from sliced_committor import AngleSign, compute_sliced_committor, sincos_pullback_metric
 from sliced_committor.umbrella.mdtraj_metric import dihedral_index_arrays
 
 quads, counts = dihedral_index_arrays(traj, kinds=("phi", "psi", "omega", "chi1", "chi2"))
@@ -68,10 +92,8 @@ result = compute_sliced_committor(
 )
 ```
 
-The paper uses 0.99 on AIB9 (52 features) and 0.98 on villin (350
-features), and 1.0 on chignolin and in 2D. Too low a value moves the
-boundary into the state, which shows up as a growing boundary error, so
-scan it against `boundary_errors` and the held-out cap.
+All four systems in the paper use the default `boundary_quantile=1.0`.
+Reducing this value can move a boundary into the state itself.
 
 ## The slice profile: `rd_kappa` and `rd_stiffness`
 
@@ -108,9 +130,11 @@ in the other): a soft wall is safe where it stays at one.
 
 ## Directions: `n_directions` and the cone
 
-`n_directions` is the size of the trial space. The cost of the fit is linear
-in it, and the half-set filter is what keeps a large `M` from over-fitting
-the Gram matrix; the paper uses 256 to 2048.
+Let `M` be the number of directions and `N` the number of frames.
+Solving each slice independently costs time proportional to `M` for
+fixed data and bin count. Forming the Gram matrix costs `O(N M²)` and
+the eigendecomposition costs `O(M³)`. The two-dimensional example uses
+256 directions and the main molecular fits use 2,048.
 
 Uniform directions are the default. When the states are known, a cone
 around the Fisher discriminant axis between them, mixed with a uniform
@@ -123,12 +147,12 @@ cone = DirectionSamplingConfig(mode="lda", mu=0.5, alpha=0.2, lda_shrinkage=1e-2
 result = compute_sliced_committor(samples, in_A=in_A, in_B=in_B, n_directions=128, direction_sampling=cone)
 ```
 
-`mu` is the mean cosine to the axis (0 is uniform, the paper uses 0.5 to
-0.8), `alpha` the fraction of uniform directions (0.2 in the paper; it is
-a coverage floor, so do not set it to zero), and `lda_shrinkage` the ridge
-on the within-state covariance. Select `(mu, alpha)` per system by the
-held-out cap, as the paper does; the energy alone cannot compare cones,
-because they are different trial spaces. The pieces are public, so the
+`mu` is the mean cosine to the axis. `alpha` is the fraction of uniform
+directions, and `lda_shrinkage` sets the ridge on the within-state
+covariance. The molecular preset uses only the cone, which explains
+the coverage warning.
+
+The pieces are public, so the
 axis can be inspected (`info["mean_mahalanobis"]` is the states'
 separation in the whitened metric), replaced by a coordinate of your own,
 and the draw reproduced outside the solver and passed back as
@@ -149,7 +173,7 @@ result = compute_sliced_committor(samples, in_A=in_A, in_B=in_B, directions=dire
 ## Bins: `n_bins`, `binning_method`, `n_min`, `density_floor`
 
 Each slice is a histogram of the projections. `n_bins` sets its resolution
-(200 by default; the paper uses 100 to 2000, more for more samples), and
+(200 by default; 10 for the molecular preset), and
 `binning_method` its placement: `"quantile"` bins hold equal counts, so
 they resolve the dense regions and are the default; `"equal_width"` bins
 resolve the sparsely sampled barrier of biased data, which is why the
@@ -191,7 +215,7 @@ discriminates the states as they were sampled.
 
 Frames that come from several runs (umbrella windows, replicates started
 from different structures) need `run_ids`, one label per frame, in
-`fit_committor` or `solve_weights`. The half-set filter compares two halves
+`fit`, `fit_committor` or `solve_weights`. The half-set filter compares two halves
 of the frames and reads their disagreement as noise; with `run_ids` each
 half takes a contiguous share of every run, otherwise frames of different
 ensembles can fall on opposite sides and the filter regularises against
@@ -218,18 +242,17 @@ from sliced_committor import fit_committor
 
 rows = []
 for M, bins in itertools.product((64, 128), (100, 200)):
-    _, fit = fit_committor(
+    _, details = fit_committor(
         samples, in_A=in_A, in_B=in_B, n_directions=M, n_bins=bins, heldout_cap=True, return_details=True
     )
-    cap = fit.weights.heldout_cap
-    rows.append((M, bins, fit.weights.dirichlet_energy, cap["cap"], cap["gap"]))
+    cap = details.weights.heldout_cap
+    rows.append((M, bins, details.weights.dirichlet_energy, cap["cap"], cap["gap"]))
 best = min(rows, key=lambda r: r[3])  # the trial space with the lowest held-out cap
 ```
 
 The cap costs the per-fold moments and ten small solves on top of the fit.
-The paper picks the LDA cone's `(mu, alpha)` this way, and the label-free
-score of a finished fit is the flatness of its reactive flux
-([rates](rates.md)).
+The cap is an optional diagnostic. The molecular preset uses the held-out
+frame changes described above.
 
 ## Error bars: the block bootstrap
 
@@ -242,8 +265,8 @@ and, with `points=`, committor values:
 ```python
 from sliced_committor import bootstrap_weights, fit_committor
 
-_, fit = fit_committor(samples, in_A=in_A, in_B=in_B, n_directions=64, return_details=True)
-boot = bootstrap_weights(fit.result, fit.weights, n_boot=20, block_len=50, points=points)
+_, details = fit_committor(samples, in_A=in_A, in_B=in_B, n_directions=64, return_details=True)
+boot = bootstrap_weights(details.result, details.weights, n_boot=20, block_len=50, points=points)
 se_energy = boot.dirichlet_energy.std()
 se_q = boot.q.std(axis=0)  # (P,)
 ```
@@ -256,19 +279,20 @@ skipped; `boot.n_ok` counts the rest.
 
 ## Memory and scale
 
-The solver holds the `(M, N)` array of projected samples and a few working
-arrays of that size. `direction_batch_size` bounds the transient memory of
-the slice construction, and quantile binning subsamples the projections
-above 20,000 frames to find its bin edges. The committor callable and the
-rate quantities evaluate in batches of points on their own, so a large
-evaluation costs no more memory than the fit. The same code runs on a GPU;
-[reproducibility](reproducibility.md) says what moves between devices.
+`fit` solves 64 directions at a time and builds the two Gram matrices
+from blocks of 4,096 frames. Its main arrays scale with the number of
+frames in a block times the number of directions, the number of directions
+in a block times the number of frames, or the square of the number of
+directions. The fitted callable stores only profiles, coefficients and
+map knots.
 
-## Determinism
+`compute_sliced_committor` and `fit_committor` retain all `M × N`
+projections. With these functions, `direction_batch_size` limits only
+the temporary storage needed to build the profiles. For more than
+20,000 frames, quantile binning uses a subsample to find its edges.
 
-`seed` fixes the direction draw, and nothing else is random: the same
-samples, labels and settings reproduce the committor to the bit on one
-machine with one JAX build. Across JAX builds, machines and devices the
-committor moves by about `1e-5` and individual weights by up to `1e-2`
-relative, from rounding that the Gram solve amplifies;
-[reproducibility](reproducibility.md) has the contract and the mechanism.
+## Repeating a fit
+
+Fix `seed` and preserve the order of the frames. The
+[reproducibility guide](reproducibility.md) explains how hardware,
+thread counts and JAX versions affect the last digits of the result.

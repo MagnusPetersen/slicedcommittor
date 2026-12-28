@@ -34,7 +34,7 @@ class DirectionSamplingConfig(NamedTuple):
         lda_shrinkage: ridge on the pooled within-class covariance, as a
             fraction of ``trace / dim``.
         mu: mean cosine of the power-spherical component, in ``[0, 1)``;
-            0 is uniform. The paper selects ``mu`` per system by the held-out cap.
+            0 is uniform. The molecular preset uses 0.4.
         alpha: uniform mixture weight in ``[0, 1]``; 1 is pure uniform, 0 has
             no coverage floor (warned below 0.1).
         axis: optional user-supplied ``(dim,)`` axis, skipping the LDA.

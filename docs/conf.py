@@ -45,6 +45,8 @@ autodoc_default_options = {
 autodoc_typehints = "description"
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
+# Named tuples already expose their fields as attributes. Document each field once.
+napoleon_use_ivar = True
 napoleon_use_admonition_for_examples = False
 napoleon_use_admonition_for_notes = False
 
@@ -57,7 +59,7 @@ myst_enable_extensions = [
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "numpy": ("https://numpy.org/doc/stable", None),
-    "jax": ("https://jax.readthedocs.io/en/latest", None),
+    "jax": ("https://docs.jax.dev/en/latest", None),
     "scipy": ("https://docs.scipy.org/doc/scipy", None),
 }
 

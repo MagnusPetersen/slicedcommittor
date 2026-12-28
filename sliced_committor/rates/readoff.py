@@ -77,7 +77,8 @@ def variational_flux(values, grad_sq, *, in_A, in_B, sample_weights=None, n_bins
         dict with ``nu`` (the flux), ``energy`` (``E = sum_n W_n grad_sq_n``),
         ``calibration_error`` (``energy / nu - 1``), ``q_tilde`` (the optimal
         reparametrisation ``f(u)`` at the samples, offset to mean zero over A
-        and of unit empirical fidelity), ``edges`` and the per-bin
+        and of unit empirical fidelity), ``edges`` and ``heights`` (knots of the
+        fitted map for interpolation on new data), and the per-bin
         :class:`Profile` s ``flux`` (``Phi``) and ``separation`` (``g``, the
         ramp average of ``P_B(u > z) - P_A(u > z)`` over the bin).
 
@@ -118,8 +119,9 @@ def variational_flux(values, grad_sq, *, in_A, in_B, sample_weights=None, n_bins
     s = np.zeros(K)
     s[stiff] = phi[stiff] / G[stiff] / R  # unit fidelity: phi @ s = 1
 
-    f = np.concatenate(([0.0], np.cumsum(s)))[k] + s[k] * t
-    q_tilde = f - f[in_A].mean()
+    heights = np.concatenate(([0.0], np.cumsum(s)))
+    f = heights[k] + s[k] * t
+    offset = f[in_A].mean()
     energy = float(W @ g2)
     nu = 1.0 / R
     centers = 0.5 * (edges[:-1] + edges[1:])
@@ -127,7 +129,8 @@ def variational_flux(values, grad_sq, *, in_A, in_B, sample_weights=None, n_bins
         "nu": nu,
         "energy": energy,
         "calibration_error": energy / nu - 1.0,
-        "q_tilde": q_tilde,
+        "q_tilde": f - offset,
+        "heights": heights - offset,
         "edges": edges,
         "flux": Profile(centers, C / dz, counts),
         "separation": Profile(centers, phi, counts),

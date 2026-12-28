@@ -333,8 +333,8 @@ def sincos_pullback_metric(
         angle_sign: :class:`AngleSign`. Required.
         atom_weights: optional ``(A_local,)`` per-atom diffusion shape
             (``D_cart = D_c diag(atom_weights) (x) I_3``); None means every
-            atom diffuses alike, the natural choice in explicit solvent and
-            what the paper uses. Only the shape matters (the scale cancels).
+            atom diffuses alike. The molecular fits in the paper additionally
+            project out constrained motions in the reproduction package.
         weight_chunks: optional iterable of ``(F_c,)`` unnormalised weights (MBAR).
             ``None`` means uniform. Must be aligned chunk-for-chunk with
             ``xyz_chunks``.

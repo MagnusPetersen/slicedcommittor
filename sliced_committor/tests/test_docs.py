@@ -32,6 +32,7 @@ ROOT = pathlib.Path(sc.__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 USER_DOCS = [
     "README.md",
+    "docs/index.md",
     "docs/quickstart.md",
     "docs/rates.md",
     "docs/settings.md",

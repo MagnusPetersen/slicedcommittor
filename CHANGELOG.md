@@ -4,20 +4,23 @@ All notable changes to `sliced-committor` are documented in this file. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0]
 
 ### Added
 
-- `variational_flux(values, grad_sq, *, in_A, in_B, sample_weights=None,
-  n_bins=100)`: the reactive flux read off a fitted committor's level sets
-  with no band. It minimises the quotient `E[f(q)] / F[f(q)]^2` over every
-  function `f` of the committor, which has the closed form
-  `[int g(z)^2 / Phi(z) dz]^-1` (`Phi` the flux through the level set `q = z`,
-  `g` the separation of the labelled states at that level). It equals the
-  flux for the exact committor under any monotone recalibration, never
-  exceeds the fit's own quotient, and returns `calibration_error = E / nu - 1`,
-  a lower bound on the relative Dirichlet error at unit fidelity, with the
-  optimal recalibration `q_tilde`. The public surface grows to 37 names.
+- `fit` returns a differentiable `Committor`. It fits the spacing of the
+  levels of the weighted sum of slice profiles. Use `model.trial` to
+  inspect that sum and `model.variational_flux` for the minimum quotient.
+- `molecular_settings()` supplies one `FitSettings` preset for the three
+  molecular examples. The general default draws uniform directions.
+- The complete fit processes directions and frames in blocks. It retains
+  the slice profiles, coefficients and level map after fitting.
+  `fit_committor` still returns the clipped trial function and supports
+  the original diagnostic options.
+- `variational_flux` estimates the flux by minimising the Dirichlet
+  quotient over piecewise linear functions of the trial value. It returns
+  the fitted map (`edges` and `heights`), its predictions on the training
+  samples (`q_tilde`) and the relative improvement (`calibration_error`).
 - `umbrella.fit_and_rate(..., reductions=("variational",))` reads the rate
   that way on the unclipped committor and scales the flux by the
   configurational `D0` of the `"cvmap"` route (`readoff_bins=100`); the

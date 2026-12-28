@@ -1,4 +1,4 @@
-"""The 1.0 stability promise: the public surface is pinned, importable, and
+"""The public API stability promise: the public surface is pinned, importable, and
 nothing public leaks past ``__all__``; importing the package stays light."""
 
 import importlib
@@ -9,6 +9,10 @@ import sliced_committor as sc
 
 EXPECTED = sorted(
     [
+        "fit",
+        "molecular_settings",
+        "FitSettings",
+        "Committor",
         "fit_committor",
         "build_committor",
         "committor_gradient",
@@ -84,4 +88,4 @@ def test_import_is_light():
 
 
 def test_version_is_single_sourced():
-    assert importlib.import_module("sliced_committor").__version__ == "1.0.0"
+    assert importlib.import_module("sliced_committor").__version__ == "1.1.0"

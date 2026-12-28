@@ -33,11 +33,10 @@ repository-code: "https://github.com/MagnusPetersen/slicedcommittor"
 url: "https://github.com/MagnusPetersen/slicedcommittor"
 abstract: >-
   Sample-based committor approximation via random 1D projections.
-  The library writes the committor as a weighted sum of 1D
-  reaction-diffusion committors along random projections, with weights
-  recovered from a single symmetric linear solve on equilibrium samples,
-  at cost linear in the number of samples and the configuration-space
-  dimension.
+  The library solves one-dimensional reaction-diffusion problems,
+  combines the resulting profiles by a regularised linear solve and
+  fits the spacing of the levels. The resulting JAX function evaluates
+  the committor and supports automatic differentiation.
 keywords:
   - committor
   - reaction-rate
@@ -47,8 +46,7 @@ keywords:
   - sliced-methods
   - jax
 license: MIT
-version: 1.0.0
-date-released: "2026-09-09"
+version: 1.1.0
 
 # The canonical scientific reference. This is what GitHub's
 # "Cite this repository" button surfaces to citation managers.
@@ -72,4 +70,4 @@ preferred-citation:
         Goethe University Frankfurt and Frankfurt Institute for Advanced Studies,
         Frankfurt am Main, Germany
   year: 2026
-  notes: Manuscript submitted; journal and DOI to be filled in on acceptance.
+  url: "https://arxiv.org/abs/2608.02536"

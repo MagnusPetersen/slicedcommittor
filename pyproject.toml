@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sliced-committor"
-version = "1.0.0"
+dynamic = ["version"]
 description = "Sample-based committor approximation via 1D projections"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -59,8 +59,12 @@ examples = ["matplotlib>=3.7", "jupyter>=1.0"]
 umbrella = ["mdtraj>=1.9", "pymbar>=4.0"]
 dev = ["sliced-committor[test,docs,lint,examples,umbrella]"]
 
+[tool.hatch.version]
+path = "sliced_committor/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["sliced_committor"]
+exclude = ["/sliced_committor/tests"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "sliced_committor/py.typed" = "sliced_committor/py.typed"

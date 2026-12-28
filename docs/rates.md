@@ -1,17 +1,29 @@
 # Rates
 
-## What a rate needs beyond the committor
+## Physical time and the fitted metric
 
-The committor is a property of the equilibrium density. A rate is not: it
-also needs the time scale on which the system moves along the committor,
-the diffusion `D_q(q)`. Everything else, the density along `q` and the
-populations of the states, is in the static ensemble. So the first question
-is where `D_q` comes from, and the answer depends on your data:
+The equilibrium fit determines a committor for a specified metric. Scaling
+the diffusion tensor changes the flux and leaves the committor unchanged.
+For a constant tensor with known overall diffusion scale `D0`, multiply
+`model.variational_flux` by `D0` to express the estimated flux in physical
+units. Divide by the population of the starting state to obtain each rate.
+
+The chignolin calculation uses a more detailed model. The paper fits
+the committor with the averaged tensor, then evaluates the projected
+Cartesian gradient of that final function at each intact frame. Frames
+inside the basins contribute zero to the energy. The rate calculation
+uses the measured diffusion scale and the starting populations. The
+reproduction package contains the molecular geometry and this analysis.
+
+## Profile estimators
+
+The library also offers several ways to estimate diffusion along a
+reaction coordinate.
 
 | you have | route | what it needs |
 |---|---|---|
 | a long unbiased trajectory in which the committor diffuses | measure `D_q` on the committor coordinate itself | a time-ordered series with `dt`, and a lag inside a diffusive regime, which `lag_scan` shows |
-| umbrella sampling along a collective variable `s` | measure `D_s` along `s`, where the restraint confines the dynamics, and map it into committor space through the Jacobian; the paper's route | the per-window time series of `s`, the reweighting weights, and the mean squared gradients of `q` and `s` in one feature space |
+| umbrella sampling along a collective variable `s` | measure `D_s` along `s`, where the restraint confines the dynamics, and map it into committor space through the Jacobian | the per-window time series of `s`, the reweighting weights, and the mean squared gradients of `q` and `s` in one feature space |
 | a model with a known mobility `D0` | the same map with `cv_grad_sq=1` | nothing beyond the samples |
 
 Every route ends in the same object, the pair `{D_q, pi}`, and the same
@@ -23,7 +35,7 @@ Projected onto the committor coordinate the dynamics is a 1D diffusion with
 density `pi(q)` and diffusion `D_q(q)`. Its reactive flux `nu_R(q) = D_q(q)
 pi(q)` is constant in `q` for the exact committor (current conservation) and
 gives the rate constants `k_AB = nu_R / rho_A`, `k_BA = nu_R / rho_B`, with
-`rho_B = E[q]`. Every rate in the library is built from this pair: the
+`rho_B = E[q]`. Profile estimators combine the
 density from the samples, the diffusion from one of the three routes, and a
 reduction of the flux to one number. Rates come out in inverse units of the
 trajectory's `dt`; `sliced_committor.rates.units` converts them.
@@ -31,7 +43,7 @@ trajectory's `dt`; `sliced_committor.rates.units` converts them.
 ## The density and the populations
 
 ```python
-from sliced_committor import basin_populations, density
+from sliced_committor.rates import basin_populations, density
 
 qx = q(samples)  # (N,) committor values
 pi = density(qx, n_bins=25)  # a Profile on [0, 1]; pass sample_weights= for biased data
@@ -53,7 +65,7 @@ to estimate, and a rule that picked the lag with the largest `D` would
 return the short-time bounce. Look before choosing:
 
 ```python
-from sliced_committor import diffusion_profile, lag_scan
+from sliced_committor.rates import diffusion_profile, lag_scan
 
 qt = q(trajectory)  # (T,) committor along the trajectory
 scan = lag_scan(qt, dt=dt)  # levels are lags; a plateau across them is a diffusive regime
@@ -68,7 +80,7 @@ integrating, which removes the noise of a single window's `tau_int`, and
 selects windows by their mean coordinate, never by the committor:
 
 ```python
-from sliced_committor import hummer_diffusion, pooled_acf_diffusion
+from sliced_committor.rates import hummer_diffusion, pooled_acf_diffusion
 
 D_per_window = hummer_diffusion(s_traj, window_ids, dt=dt)  # Profile at the window means
 pooled = pooled_acf_diffusion(s_traj, window_ids, dt=dt, run_ids=run_ids, n_boot=50)
@@ -82,7 +94,7 @@ across a join.
 
 ## Mapped from a collective variable: the Jacobian route
 
-This is the paper's route. A diffusion measured along `s` and the diffusion
+A diffusion measured along `s` and the diffusion
 along the committor are one configurational diffusion tensor contracted
 along two gradients, so with `D = D0 M0` they read `D_s = D0 <|grad s|^2>`
 and `D_q(q) = D0 <|grad q|^2>_q`, and
@@ -94,7 +106,7 @@ autodiff pass; by the co-area identity it is `Phi_{D=1}(q) / pi(q)`), and
 `linear_response_grad_sq` the CV's mean squared gradient:
 
 ```python
-from sliced_committor import committor_diffusion_from_cv, committor_grad_sq, linear_response_grad_sq
+from sliced_committor.rates import committor_diffusion_from_cv, committor_grad_sq, linear_response_grad_sq
 
 g_q = committor_grad_sq(q, samples, n_bins=25)  # <|grad q|^2>_q; metric= for a feature-space metric
 g_s = linear_response_grad_sq(s, samples)  # <|grad s|^2> in the same feature space and metric
@@ -112,7 +124,7 @@ assumes that `q` is a monotone function of `s`, gated by the rank
 correlation:
 
 ```python
-from sliced_committor import committor_diffusion_from_cv_reparam
+from sliced_committor.rates import committor_diffusion_from_cv_reparam
 
 D_q_reparam = committor_diffusion_from_cv_reparam(qx, s, D_s, n_bins=25, r2_min=0.5)
 ```
@@ -129,7 +141,7 @@ D_q_assumed = committor_diffusion_from_cv(g_q, D_s=0.05, cv_grad_sq=1.0)
 ## The reductions
 
 ```python
-from sliced_committor import rate_from_profiles
+from sliced_committor.rates import rate_from_profiles
 
 rate = rate_from_profiles(pi, D_q, rho_A, rho_B, reduction="plateau", band=(0.3, 0.7))
 ```
@@ -148,27 +160,26 @@ band with `find_plateau` and warns when nothing is flat to tolerance;
 
 ## The band-free read-off
 
-The paper reads the flux without a band. Every function `f(q)` of a fitted
-committor is a trial function with the same level sets, and the
-variational principle minimised over all of them has a closed form,
-`nu = [int g(z)^2 / Phi(z) dz]^-1`: `Phi(z)` is the flux through the level
-set `q = z` and `g(z) = P_B(q > z) - P_A(q > z)` how well that level
-separates the labelled states. For the exact committor `nu` is the reactive
-flux, under any monotone recalibration; for a fit it is the variational
-upper bound over the fit's reparametrisations, so it never exceeds the
-fit's own quotient. `variational_flux` takes the unclipped committor and
-its squared gradient at the samples:
+`fit` chooses the level spacing of an unclipped trial function by
+minimising the Dirichlet quotient. To inspect that calculation directly,
+use `variational_flux`. The result includes the fitted `edges` and
+`heights` and the values `q_tilde` on the training samples. The standalone
+estimator retains its original default of 100 bins. The final fit uses 25
+and treats squared gradients at or below 1e-12 times their weighted mean
+as zero. The [theory](theory.md) gives the formula.
 
 ```python
 import numpy as np
 
-from sliced_committor import build_committor, committor_gradient, fit_committor, variational_flux
+from sliced_committor import build_committor, committor_gradient, fit_committor
+from sliced_committor.rates import variational_flux
 
 _, fit = fit_committor(samples, in_A=in_A, in_B=in_B, n_directions=64, return_details=True)
 q_raw = build_committor(fit.result, fit.weights, clip=False)  # the read-off wants the unclipped sum
 u = np.asarray(q_raw(samples))
 grad_sq = np.sum(np.asarray(committor_gradient(q_raw, samples)) ** 2, axis=1)
-ro = variational_flux(u, grad_sq, in_A=in_A, in_B=in_B)
+grad_sq[grad_sq <= 1e-12 * grad_sq.mean()] = 0
+ro = variational_flux(u, grad_sq, in_A=in_A, in_B=in_B, n_bins=25)
 nu_R = 0.05 * ro["nu"]  # the flux for a configurational diffusion D0 = 0.05
 print(ro["calibration_error"])  # E / nu - 1, a lower bound on the relative Dirichlet error
 ```
@@ -186,7 +197,7 @@ scales the flux by the `D0` of the CV-mapped route.
 exactly one of the two routes:
 
 ```python
-from sliced_committor import committor_rate
+from sliced_committor.rates import committor_rate
 
 r_mapped = committor_rate(q, samples, D_q=D_q, in_A=in_A, in_B=in_B, n_bins=25)
 r_measured = committor_rate(q, samples, trajectory=trajectory, dt=dt, lag=lag, n_bins=25)
@@ -218,7 +229,7 @@ bundle's label-free score `flux_cv` is the flatness on the fixed band `(0.2, 0.8
 so that fits can be compared on one band:
 
 ```python
-from sliced_committor import flux_flatness
+from sliced_committor.rates import flux_flatness
 
 flux_cv = flux_flatness(r_mapped["nu"], (0.2, 0.8))
 ```
