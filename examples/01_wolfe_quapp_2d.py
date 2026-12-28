@@ -175,7 +175,7 @@ def main():
         ax.text(
             0.03,
             0.03,
-            f"RMSE = {rmse[name]:.3f}",
+            f"RMSE = {rmse[name]:.4f}",
             transform=ax.transAxes,
             fontsize=7,
             ha="left",

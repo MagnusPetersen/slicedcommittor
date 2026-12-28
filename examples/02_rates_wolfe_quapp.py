@@ -275,16 +275,14 @@ def main():
     ax_nu.set_yscale("log")
     ax_nu.legend(loc="best", fontsize=6, framealpha=0.85)
 
-    names = [f"{n}\n{r}" for n in D_q for r in ("plateau", "harmonic")] + ["Kramers\n(x)"]
-    kvals = [rates[n][r]["k_AB"] for n in D_q for r in ("plateau", "harmonic")] + [kramers["k_AB"]]
-    xpos = np.arange(len(names))
-    ax_k.bar(xpos, kvals, color="0.55", width=0.62, zorder=2)
-    ax_k.axhline(
-        k_ref, color=HIGHLIGHT, ls="--", lw=1.0, label=rf"$k_{{AB}}^{{*}} = {k_ref:.3g}$", zorder=3
-    )
+    # Show the direct estimate and a single profile reduction for comparison.
+    names = ["variational", *(f"{name}\nplateau" for name in rates), "Kramers\n(x)"]
+    kvals = [k_fit, *(r["plateau"]["k_AB"] for r in rates.values()), kramers["k_AB"]]
+    ax_k.scatter(names, kvals, color="0.15", s=14, zorder=3)
+    ax_k.margins(x=0.12, y=0.15)
+    ax_k.axhline(k_ref, color=HIGHLIGHT, ls="--", lw=1.0, label="PDE reference", zorder=2)
     ax_k.set_yscale("log")
-    ax_k.set_xticks(xpos)
-    ax_k.set_xticklabels(names, fontsize=5.5)
+    ax_k.tick_params(axis="x", labelsize=5.5)
     ax_k.set_ylabel(r"$k_{AB}$", labelpad=2)
     ax_k.set_title("(d) Rate versus the exact reference", pad=4)
     ax_k.legend(loc="best", fontsize=6, framealpha=0.85)
