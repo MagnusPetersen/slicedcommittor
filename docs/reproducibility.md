@@ -1,62 +1,52 @@
 # Reproducibility
 
-## The determinism contract
+## Comparing two runs
 
-| held fixed | same result |
-|---|---|
-| `seed`, one JAX build, one machine | bit-exact on the golden fixtures; a large `(M, M)` solve can differ between processes by about `1e-13` relative from the BLAS reduction order, with `G`, `a` and `b` identical |
-| `seed`, another JAX build or another machine, CPU | the slice basis to `1e-13`; the committor to about `1e-5` with the half-set filter (`1e-3` with the scalar ridge on a small fixture with duplicated frames); individual weights to about `1e-2` relative; energies and held-out caps to `1e-4` relative; the band signal-to-noise ratios and the per-fold caps by a few percent |
-| `seed`, GPU versus CPU | about `1e-9` to `1e-7` relative in float64 on the slice basis, from non-associative reductions, amplified into the weights as in the row above |
+Keep the seed, frame order, run labels and numerical environment fixed.
+The seed controls the direction draw and any subsampling used to estimate
+quantiles. The filter splits each run into consecutive blocks within each
+basin and the transition region. Shuffling frames changes those blocks.
 
-Two mechanisms carry rounding into the weights, and neither is a bug. A
-sample whose projection coincides with a grid point of its slice takes the
-slope of one adjacent bin or the other, decided by the last bit of the
-projection; quantile bins are built from the sample values, so duplicated
-frames (a Monte Carlo rejection, a repeated snapshot) put bin centres
-exactly on samples, and a change of XLA version flips a handful of them,
-which moves a few Gram entries by order one. And the half-set filter reads
-a band correlation off a nearly degenerate spectrum, so `1e-13` in the Gram
-matrix becomes `1e-3` in individual weights while the committor itself
-moves far less. XLA compiles for the host CPU and the BLAS kernels are
-chosen by it, so another machine rounds the last bit differently even with
-the same versions, and the same mechanisms apply. The numbers in the table
-are measured between JAX 0.5.3, 0.6.2 and 0.10.2 on the golden fixtures.
+Results can vary in the last digits when the CPU, JAX build, BLAS thread
+count or batch size changes. A projected sample exactly on a bin centre
+can move to either adjacent slope under rounding. This affects the Gram
+matrix, especially with repeated frames and quantile bins. If the solve
+is ill-conditioned, small changes to the matrix can move the coefficients
+more than the predictions.
 
-Two facts about the numerics are load-bearing and pinned by the golden
-tests under `sliced_committor/tests/golden/`:
+On the reference fixtures with JAX 0.5.3, 0.6.2 and 0.10.2, CPU builds
+gave differences around `1e-5` in the half-set committor and up to `1e-2`
+relative in individual weights. On a small fixture with repeated frames
+the scalar ridge gave differences around `1e-3` in the committor.
+These measurements describe the fixtures. When comparing fits on new
+data, check the predictions and energies directly.
 
-* uniform sample weights are exactly `ones(N) / N`. A renormalisation by
-  one ulp was amplified to `4e-4` in the half-set weights, through the
-  saturation of the per-band signal-to-noise ratio on a Gram matrix with
-  condition number `1e12`;
-* the `(M, M)` solve is scipy's Cholesky factorisation with
-  `w = w_dual / R`. The JAX Cholesky differs from it by `1e-4` at that
-  condition number, so the solve stays on scipy to keep the published
-  numbers.
+Two implementation details help keep the solve reproducible.
 
-The half-set filter needs the frames in time order and deals them into
-contiguous, basin-stratified folds; a permutation of the frames changes the
-regularisation and therefore the weights.
+- Uniform frame weights are `ones(N) / N`. The solver uses supplied
+  weights directly, so normalise them before calling it.
+- The half-set solver applies the inverse in the filter's eigenbasis.
+  Rebuilding the filtered matrix and factorising it can lose precision
+  when its eigenvalues span many orders of magnitude. The scalar ridge
+  uses SciPy's Cholesky solve with a least-squares fallback.
 
-## Golden references
+## Reference tests
 
-`tests/golden/` holds the references the release is gated on: the slice
-basis, the weights under both ridge rules, the half-set regularised Gram
-matrices and the held-out cap on a two-basin fixture and on the paper's
-Wolfe-Quapp benchmark. The script that produced them,
-`freeze_references.py`, sits beside them as their provenance, and they
-were produced with JAX 0.5.3. On that machine with that JAX, and only
-there, the tests hold the half-set weights to the bit and the scalar-ridge
-weights to `1e-13`: the strict tier, selected with
-`SLICED_COMMITTOR_GOLDEN_TIER=strict`, the release gate. No probe can
-certify another machine in advance (a GitHub runner reproduced the
-32-direction fixture bit for bit and the 64-direction solve at `1e-3`,
-from the BLAS kernels), so by default, CI included, the drift tier runs:
-it compares the committor values, the half-set weights and the scalar
-summaries at the measured drift of the table above, with a margin, so a
-real change of the numerics still fails, and leaves the ill-conditioned
-intermediates alone. CI runs it on the newest JAX and on the oldest
-supported one.
+The [reference fixtures](https://github.com/MagnusPetersen/slicedcommittor/tree/main/sliced_committor/tests/golden)
+cover the slice basis, weights, half-set matrices and held-out energy on
+two examples. The scripts alongside the fixtures record how they were
+generated. The test suite checks the predictions, weights and scalar
+summaries against measured differences between environments. CI runs
+these checks with both the oldest supported JAX and the current version.
+
+The strict check requires the original CPU, JAX 0.5.3 and the original
+BLAS thread settings. It checks half-set weights bit for bit and scalar
+ridge weights to `1e-13`.
+
+```bash
+SLICED_COMMITTOR_GOLDEN_TIER=strict python -m pytest -q \
+  sliced_committor/tests/test_golden.py sliced_committor/tests/test_halfset.py
+```
 
 ## The paper
 
@@ -73,13 +63,9 @@ separate trajectory licence. The chignolin rate calculation also needs
 the projected gradients at individual frames and a measured diffusion
 scale.
 
-For the diagnostic path, the strict tests require the original CPU,
-JAX 0.5.3 and the original BLAS thread settings. Changing the thread
-count alone can alter the last digits of the weights.
+## Temperature
 
-## Why no `beta` argument?
-
-The committor is beta-invariant given fixed samples ([theory.md](theory.md)),
-so an inverse-temperature argument would be cosmetic. The library fixes
-`beta = 1` and `result.free_energies` stores `-log rho` per slice; multiply
-by `1/beta_physical` for physical units.
+Temperature affects the equilibrium samples. Once the samples, weights
+and diffusion tensor are fixed, the [fit](theory.md) needs no separate
+inverse temperature. To express `result.free_energies` in physical units,
+multiply the dimensionless values by the thermal energy.

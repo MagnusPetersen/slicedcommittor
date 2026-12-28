@@ -28,16 +28,16 @@ without using a reference committor or rate. The number of slices was set
 by computational cost.
 
 The diagnostics below use the lower-level `fit_committor` interface with
-`return_details=True`. Here `fit` denotes the returned details object.
+`return_details=True`. The examples call the returned object `details`.
 
 ## What to look at
 
 | number | where | what it says |
 |---|---|---|
-| boundary error per slice | `fit.result.boundary_errors` | how well each direction separates the states: the raw material of the fit |
-| representation gate | `fit.weights.cond` | whether any combination of the slices separates the states; the solve raises below `1e-6` |
-| Dirichlet energy | `fit.weights.dirichlet_energy` | the objective; ranks fits of the same data within one trial space |
-| held-out cap and gap | `fit.weights.heldout_cap` with `heldout_cap=True` | the objective read out of sample; ranks trial spaces; the gap is the overfitting guard |
+| boundary error per slice | `details.result.boundary_errors` | how well each direction separates the states: the raw material of the fit |
+| representation gate | `details.weights.cond` | whether any combination of the slices separates the states; the solve raises below `1e-6` |
+| Dirichlet energy | `details.weights.dirichlet_energy` | the objective; ranks fits of the same data within one trial space |
+| held-out cap and gap | `details.weights.heldout_cap` with `heldout_cap=True` | the objective read out of sample; ranks trial spaces; the gap is the overfitting guard |
 | flux flatness | `rate["flatness"]`, `flux_flatness` | how constant the reactive flux is along `q`; the end-to-end quality score, after a rate |
 | bootstrap spread | `bootstrap_weights` | statistical error bars on all of the above (variance only) |
 
@@ -130,9 +130,11 @@ in the other): a soft wall is safe where it stays at one.
 
 ## Directions: `n_directions` and the cone
 
-`n_directions` is the size of the trial space. The cost of the fit is linear
-in it, and the half-set filter is what keeps a large `M` from over-fitting
-the Gram matrix; the paper uses 256 to 2048.
+Let `M` be the number of directions and `N` the number of frames.
+Solving each slice independently costs time proportional to `M` for
+fixed data and bin count. Forming the Gram matrix costs `O(N M²)` and
+the eigendecomposition costs `O(M³)`. The two-dimensional example uses
+256 directions and the main molecular fits use 2,048.
 
 Uniform directions are the default. When the states are known, a cone
 around the Fisher discriminant axis between them, mixed with a uniform
@@ -213,7 +215,7 @@ discriminates the states as they were sampled.
 
 Frames that come from several runs (umbrella windows, replicates started
 from different structures) need `run_ids`, one label per frame, in
-`fit_committor` or `solve_weights`. The half-set filter compares two halves
+`fit`, `fit_committor` or `solve_weights`. The half-set filter compares two halves
 of the frames and reads their disagreement as noise; with `run_ids` each
 half takes a contiguous share of every run, otherwise frames of different
 ensembles can fall on opposite sides and the filter regularises against
@@ -240,11 +242,11 @@ from sliced_committor import fit_committor
 
 rows = []
 for M, bins in itertools.product((64, 128), (100, 200)):
-    _, fit = fit_committor(
+    _, details = fit_committor(
         samples, in_A=in_A, in_B=in_B, n_directions=M, n_bins=bins, heldout_cap=True, return_details=True
     )
-    cap = fit.weights.heldout_cap
-    rows.append((M, bins, fit.weights.dirichlet_energy, cap["cap"], cap["gap"]))
+    cap = details.weights.heldout_cap
+    rows.append((M, bins, details.weights.dirichlet_energy, cap["cap"], cap["gap"]))
 best = min(rows, key=lambda r: r[3])  # the trial space with the lowest held-out cap
 ```
 
@@ -263,8 +265,8 @@ and, with `points=`, committor values:
 ```python
 from sliced_committor import bootstrap_weights, fit_committor
 
-_, fit = fit_committor(samples, in_A=in_A, in_B=in_B, n_directions=64, return_details=True)
-boot = bootstrap_weights(fit.result, fit.weights, n_boot=20, block_len=50, points=points)
+_, details = fit_committor(samples, in_A=in_A, in_B=in_B, n_directions=64, return_details=True)
+boot = bootstrap_weights(details.result, details.weights, n_boot=20, block_len=50, points=points)
 se_energy = boot.dirichlet_energy.std()
 se_q = boot.q.std(axis=0)  # (P,)
 ```
@@ -284,19 +286,13 @@ in a block times the number of frames, or the square of the number of
 directions. The fitted callable stores only profiles, coefficients and
 map knots.
 
-`compute_sliced_committor` and `fit_committor` keep all `(M, N)` projections and working
-arrays of that size. `direction_batch_size` bounds the transient memory of
-the slice construction, and quantile binning subsamples the projections
-above 20,000 frames to find its bin edges. The committor callable and the
-rate quantities evaluate in batches of points on their own, so a large
-evaluation costs no more memory than the fit. The same code runs on a GPU;
-[reproducibility](reproducibility.md) says what moves between devices.
+`compute_sliced_committor` and `fit_committor` retain all `M × N`
+projections. With these functions, `direction_batch_size` limits only
+the temporary storage needed to build the profiles. For more than
+20,000 frames, quantile binning uses a subsample to find its edges.
 
-## Determinism
+## Repeating a fit
 
-`seed` fixes the direction draw, and nothing else is random: the same
-samples, labels and settings reproduce the committor to the bit on one
-machine with one JAX build. Across JAX builds, machines and devices the
-committor moves by about `1e-5` and individual weights by up to `1e-2`
-relative, from rounding that the Gram solve amplifies;
-[reproducibility](reproducibility.md) has the contract and the mechanism.
+Fix `seed` and preserve the order of the frames. The
+[reproducibility guide](reproducibility.md) explains how hardware,
+thread counts and JAX versions affect the last digits of the result.

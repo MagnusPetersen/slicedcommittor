@@ -1,27 +1,8 @@
-"""Shared scaffolding for the Wolfe-Quapp 2D examples (01 committor, 02 rates).
+"""Potential, basin labels, sampling and reference solution for the three examples.
 
-Holds the bits both example scripts need so neither duplicates them:
-
-* the rotated Wolfe-Quapp potential ``potential`` (+ analytic gradient
-  ``potential_grad`` used by the overdamped Langevin swarm in example 02),
-* the paper figure-1 settings (basins, beta, domain, solver kwargs),
-* a Boltzmann importance sampler ``boltzmann_samples`` (stand-in for MD data),
-* a converged Jacobi PDE committor ``jacobi_committor_2d`` (the cross-check
-  baseline; also the source of the exact reference rate in example 02),
-* ``apply_paper_style`` for the shared PRL matplotlib rcParams.
-
-Headline settings reproduce paper figure 1 (Petersen et al., 2026) on the
-rotated Wolfe-Quapp benchmark of Bonati, Zhang & Parrinello (PNAS 2019):
-
-    U(x', y') = x'^4 + y'^4 - 2 x'^2 - 4 y'^2 + x' y' + 0.3 x' + 0.1 y'
-
-at coordinates rotated by theta = -0.15 pi. The two deepest minima
-A = (-1.717, 0.783) and B = (1.676, -0.813) serve as basins (radius 0.3,
-beta = 1).
-
-This module is example-internal (leading underscore): the examples run as
-scripts, so ``from _wolfe_quapp import ...`` resolves via the examples dir on
-sys.path[0]. It is not part of the importable ``sliced_committor`` package.
+The rotated Wolfe-Quapp potential follows Bonati, Zhang and Parrinello
+(PNAS 2019). The first two examples share the settings of Figure 1.
+The third uses a smaller sample to compare diagnostic fits.
 """
 
 from __future__ import annotations
@@ -51,6 +32,14 @@ SOLVER_KWARGS = dict(
     density_floor=1e-3,
     rd_kappa=1e24,
 )
+
+
+def basin_masks(points):
+    """Return membership in the two circular basins."""
+    return (
+        np.linalg.norm(points - CENTRE_A, axis=-1) < STATE_RADIUS,
+        np.linalg.norm(points - CENTRE_B, axis=-1) < STATE_RADIUS,
+    )
 
 
 def example_settings():

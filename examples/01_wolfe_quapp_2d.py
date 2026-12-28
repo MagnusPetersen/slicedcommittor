@@ -29,6 +29,7 @@ from _wolfe_quapp import (
     PDE_TOL,
     STATE_RADIUS,
     apply_paper_style,
+    basin_masks,
     boltzmann_samples,
     example_settings,
     jacobi_committor_2d,
@@ -49,8 +50,7 @@ def main():
     # ------------------------------------------------------------------------
     print("[1] Generating samples...")
     samples = boltzmann_samples()
-    in_A = np.linalg.norm(samples - CENTRE_A, axis=1) < STATE_RADIUS
-    in_B = np.linalg.norm(samples - CENTRE_B, axis=1) < STATE_RADIUS
+    in_A, in_B = basin_masks(samples)
     print(f"    samples.shape = {samples.shape}, |A| = {in_A.sum():,}, |B| = {in_B.sum():,}")
     model = sc.fit(samples, in_A=in_A, in_B=in_B, settings=example_settings())
     print(f"[2] Variational flux = {model.variational_flux:.6f}")
@@ -60,8 +60,7 @@ def main():
     xs = np.linspace(*DOMAIN, N_SAMPLE_GRID)
     EX, EY = np.meshgrid(xs, xs, indexing="xy")
     pts = np.stack([EX.ravel(), EY.ravel()], axis=1)
-    grid_A = np.linalg.norm(pts - CENTRE_A, axis=1) < STATE_RADIUS
-    grid_B = np.linalg.norm(pts - CENTRE_B, axis=1) < STATE_RADIUS
+    grid_A, grid_B = basin_masks(pts)
     q_grid = {}
     for name, predict in (("trial", model.trial), ("final", model)):
         values = np.clip(predict(pts), 0.0, 1.0)

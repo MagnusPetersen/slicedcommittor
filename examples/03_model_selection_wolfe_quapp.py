@@ -1,18 +1,8 @@
-"""Choosing settings without a reference, and error bars, on the Wolfe-Quapp potential.
+"""Compare trial functions by their held-out energy on Wolfe-Quapp samples.
 
-Two label-free numbers compare fits of the same data. The Dirichlet energy
-``w^T G w`` is the variational objective and ranks fits within one trial
-space. The held-out Dirichlet cap is the same objective read on folds the
-solve never saw; it ranks trial spaces, and its gap against the in-sample
-value is the overfitting guard. This script fits a grid of ``n_directions``
-x ``n_bins`` with ``heldout_cap=True``, picks the lowest held-out cap, and
-then puts a block-bootstrap error bar on the winner. The PDE RMSE is printed
-as the outcome only; it never selects.
-
-Runtime on CPU: about 1-2 minutes.
-
-Run:
-    python 03_model_selection_wolfe_quapp.py
+This example uses the diagnostic fit. It selects a basis by the held-out
+Dirichlet energy and estimates uncertainty by bootstrap. The PDE solution
+is only used for scoring. The molecular preset uses a different criterion.
 """
 
 from __future__ import annotations
@@ -33,7 +23,7 @@ from _wolfe_quapp import (
     CENTRE_B,
     SEED,
     SOLVER_KWARGS,
-    STATE_RADIUS,
+    basin_masks,
     boltzmann_samples,
     jacobi_committor_2d,
     potential,
@@ -48,8 +38,7 @@ N_BOOT = 30
 
 def main():
     samples = boltzmann_samples(n_samples=N_SAMPLES)
-    in_A = np.linalg.norm(samples - CENTRE_A, axis=1) < STATE_RADIUS
-    in_B = np.linalg.norm(samples - CENTRE_B, axis=1) < STATE_RADIUS
+    in_A, in_B = basin_masks(samples)
     X = jnp.asarray(samples)
 
     # the outcome, never the selector: the PDE committor at the samples of the transition region
@@ -90,10 +79,11 @@ def main():
 
     best = min(fits, key=lambda k: fits[k][1])
     fit, cap, rmse = fits[best]
+    lowest_rmse = min(fits, key=lambda k: fits[k][2])
     print(
         f"\n[2] lowest held-out cap: M = {best[0]}, n_bins = {best[1]} (RMSE {rmse:.4f}); "
-        f"lowest RMSE: M = {min(fits, key=lambda k: fits[k][2])[0]}, "
-        f"n_bins = {min(fits, key=lambda k: fits[k][2])[1]}"
+        f"lowest RMSE: M = {lowest_rmse[0]}, "
+        f"n_bins = {lowest_rmse[1]}"
     )
     print(
         "    (gap = held-out minus in-sample cap; a gap that grows with M at fixed N is overfitting)"

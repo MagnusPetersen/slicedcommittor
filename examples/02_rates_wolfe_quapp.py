@@ -1,31 +1,9 @@
-"""Reaction rates on the rotated Wolfe-Quapp 2D potential, against an exact reference.
+"""Estimate the A to B rate on the rotated Wolfe-Quapp potential.
 
-Companion to ``01_wolfe_quapp_2d.py``. The rate is a reduction of the
-committor-coordinate flux ``nu_R(q) = D_q(q) pi(q)``, and this script builds
-the pair ``{D_q, pi}`` every way the library offers, on one committor:
-
-    1. The committor in one call, ``fit``.
-    2. Dynamics: a window-stratified overdamped-Langevin swarm at a known
-       mobility D0 (short independent segments seeded everywhere, since a
-       single unbiased trajectory almost never visits the ~5.5 kT barrier).
-    3. The static ensemble: the density pi(q), the populations, and the
-       iso-committor mean squared gradient <|grad q|^2>_q (the co-area profile).
-    4. Three constructors of D_q:
-         (a) measured on the committor: Kramers-Moyal at an explicit lag,
-             after a lag scan;
-         (b) mapped from the collective variable x through the Jacobian:
-             D measured along x (which recovers D0 exactly, the estimator
-             check), times <|grad q|^2>_q / <|grad x|^2>;
-         (c) the assumed configurational D0, the same map with cv_grad_sq = 1.
-    5. The four reductions of each, the flatness of each flux, the
-       committor-free Kramers baseline along x, and the exact
-       transition-path-theory rate from the converged PDE committor.
-    6. A printed table with PASS/FAIL self-checks, and a four-panel figure.
-
-Runtime on CPU: about 2-3 minutes (committor and swarm ~30-60 s, PDE ~90 s).
-
-Run:
-    python 02_rates_wolfe_quapp.py
+The mobility D0 is known here, so the fitted variational flux and the
+starting population give a rate directly. Compare that estimate with
+the PDE reference, then inspect the optional profile estimators on a
+swarm of short Langevin trajectories.
 """
 
 from __future__ import annotations
@@ -43,9 +21,10 @@ from _wolfe_quapp import (
     DOUBLE_COL,
     HIGHLIGHT,
     N_DIRECTIONS,
+    N_SAMPLES,
     SEED,
-    STATE_RADIUS,
     apply_paper_style,
+    basin_masks,
     boltzmann_samples,
     example_settings,
     jacobi_committor_2d,
@@ -59,7 +38,6 @@ from sliced_committor.rates.baselines import pmf_kramers_rate
 
 apply_paper_style()
 
-N_SAMPLES = 100_000  # the flux integrand peaks at the barrier, where pi is tiny
 D0 = 0.05  # the mobility of the overdamped dynamics (beta = 1)
 SWARM_DT = 5e-3
 SWARM_SEG_LEN = 80
@@ -114,9 +92,8 @@ def main():
     # 1. the committor
     # ------------------------------------------------------------------------
     print(f"[1] fit on {N_SAMPLES:,} samples (M={N_DIRECTIONS})...")
-    samples = boltzmann_samples(n_samples=N_SAMPLES)
-    in_A = np.linalg.norm(samples - CENTRE_A, axis=1) < STATE_RADIUS
-    in_B = np.linalg.norm(samples - CENTRE_B, axis=1) < STATE_RADIUS
+    samples = boltzmann_samples()
+    in_A, in_B = basin_masks(samples)
     q = fit(samples, in_A=in_A, in_B=in_B, settings=example_settings())
     print(f"    Variational flux {q.variational_flux:.5f}, q(0, 0) = {float(q(np.zeros(2))):.3f}")
 
@@ -187,9 +164,12 @@ def main():
     print("\n[5] Exact reference from the PDE committor...")
     ref = exact_reference_rate()
     k_ref = ref["k_AB"]
+    k_fit = D0 * q.variational_flux / rho_A
     print(
         f"    PDE converged in {ref['pde_iters']:,} iterations; nu_R* = {ref['nu_R']:.4g}, k_AB* = {k_ref:.4g}"
     )
+
+    print(f"    Variational estimate k_AB = {k_fit:.4g} ({rel(k_fit, k_ref):.1%} from the PDE)")
 
     rates = {
         name: {
@@ -205,27 +185,31 @@ def main():
     print(f"\n[6] k_AB per constructor and reduction (exact k_AB* = {k_ref:.4g}):\n")
     print(
         f"  {'D_q':<10s}"
-        + "".join(f"{r:>14s}" for r in REDUCTIONS)
+        + "".join(f"{r:>17s}" for r in REDUCTIONS)
         + f"{'flatness':>10s}{'flux_cv':>9s}"
     )
-    print("  " + "-" * 79)
+    print("  " + "-" * 97)
     for name, by_red in rates.items():
         cells = "".join(
-            f"{by_red[r]['k_AB']:>8.4g} {rel(by_red[r]['k_AB'], k_ref):>5.0%}" for r in REDUCTIONS
+            f"{by_red[r]['k_AB']:>11.4g} {rel(by_red[r]['k_AB'], k_ref):>5.0%}" for r in REDUCTIONS
         )
         flat = by_red["plateau"]["flatness"]
         cv = kinetics.flux_flatness(by_red["plateau"]["nu"], (0.2, 0.8))
         print(f"  {name:<10s}{cells}{flat:>10.3f}{cv:>9.3f}")
     print(
-        f"  {'Kramers (x)':<10s}{kramers['k_AB']:>8.4g} {rel(kramers['k_AB'], k_ref):>5.0%}"
+        f"  {'Kramers (x)':<10s}{kramers['k_AB']:>11.4g} {rel(kramers['k_AB'], k_ref):>5.0%}"
         f"   (delta F = {kramers['delta_F_AB']:.2f} kT, D at the barrier {kramers['D_barrier']:.4f})"
     )
-    print("\n    All reductions coincide for the exact committor; their spread and the")
-    print("    flatness of the flux measure how far the fitted committor is from it.")
+    print("\n    A constant flux gives the same rate for every reduction.")
+    print("    Sampling and fitting errors can make the reductions disagree.")
 
     k_map = rates["mapped"]["plateau"]["k_AB"]
     k_ass = rates["assumed"]["plateau"]["k_AB"]
     checks = [
+        (
+            f"variational k_AB vs PDE         ({rel(k_fit, k_ref):>5.1%} <= 30%)",
+            rel(k_fit, k_ref) <= 0.30,
+        ),
         (f"D along x recovers D0            ({rel(D_s, D0):>5.1%} <= 15%)", rel(D_s, D0) <= 0.15),
         (
             f"mapped plateau k_AB ~ exact      ({rel(k_map, k_ref):>5.1%} <= 30%)",
@@ -255,8 +239,8 @@ def main():
 
     good = pi.counts > 0
     ax_pi.plot(pi.levels[good], pi.values[good], color="0.15", marker="o", ms=2.0, lw=1.0)
-    ax_pi.set_title(r"(a) Density $\pi(\bar q)$", pad=4)
-    ax_pi.set_xlabel(r"committor $\bar q$", labelpad=1)
+    ax_pi.set_title(r"(a) Density $\pi(q)$", pad=4)
+    ax_pi.set_xlabel(r"committor $q$", labelpad=1)
     ax_pi.set_ylabel(r"$\pi$", labelpad=2)
     ax_pi.set_xlim(0, 1)
 
@@ -284,8 +268,8 @@ def main():
         )
     ax_nu.axhline(ref["nu_R"], color=HIGHLIGHT, ls="--", lw=1.0, label=r"$\nu_R^{*}$ (PDE)")
     ax_nu.axvspan(*BAND, color="0.85", zorder=0)
-    ax_nu.set_title(r"(c) Flux $\nu_R(\bar q) = D_q \pi$", pad=4)
-    ax_nu.set_xlabel(r"committor $\bar q$", labelpad=1)
+    ax_nu.set_title(r"(c) Flux $\nu_R(q) = D_q \pi$", pad=4)
+    ax_nu.set_xlabel(r"committor $q$", labelpad=1)
     ax_nu.set_ylabel(r"$\nu_R$", labelpad=2)
     ax_nu.set_xlim(0, 1)
     ax_nu.set_yscale("log")
