@@ -66,9 +66,12 @@ def build_committor(
     :func:`rescale_transition`. The callable holds only the slice basis and
     the weights (not the fit's samples), and evaluates in batches of points.
     """
-    basis = _basis_1d(result)
-    w = jnp.asarray(weights.w)
-    c = float(weights.c)
+    return _trial(_basis_1d(result), weights.w, weights.c, clip=clip)
+
+
+def _trial(basis, w, c, *, clip, batch_size=_POINT_BATCH):
+    """Capture only the compact 1D basis and coefficients."""
+    w, c = jnp.asarray(w), float(c)
 
     def batch(points_flat):
         return _combine(
@@ -78,7 +81,9 @@ def build_committor(
     def committor(points, *, in_A=None, in_B=None):
         points = jnp.asarray(points)
         original_shape = points.shape[:-1]
-        q = _batched(batch, points.reshape(-1, points.shape[-1])).reshape(original_shape)
+        q = _batched(batch, points.reshape(-1, points.shape[-1]), batch_size).reshape(
+            original_shape
+        )
         if clip:
             q = jnp.clip(q, 0.0, 1.0)
         if in_A is not None:

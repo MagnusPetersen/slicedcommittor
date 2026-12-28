@@ -14,9 +14,9 @@ s|^2>`` of the ``"cvmap"`` route, the only constructor it applies to.
 
 The diffusion constructors (``diffusion=``):
 
-* ``"cvmap"``, the paper's route: ``D_s`` along the progress coordinate from
+* ``"cvmap"`` maps ``D_s`` along the progress coordinate from
   :func:`sliced_committor.pooled_acf_diffusion` (or the value passed as
-  ``D_s``), mapped into committor space through the Jacobian by
+  ``D_s``), into committor space through the Jacobian by
   :func:`sliced_committor.committor_diffusion_from_cv`, with the CV's mean
   squared gradient from :func:`sliced_committor.linear_response_grad_sq`.
 * ``"hummer_q"``: Hummer's ``Var / tau_int`` of the committor itself, per

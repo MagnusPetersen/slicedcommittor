@@ -1,30 +1,10 @@
-"""Sliced committor: sample-based committor approximation via 1D projections.
+"""Fit differentiable committors from equilibrium samples and two basin labels.
 
-Given samples and basin labels (``in_A``, ``in_B``), the committor ``q(x)`` (the
-probability of reaching B before A from ``x``) is built from many 1D
-reaction-diffusion committors along random directions, recombined with weights
-that minimise the Dirichlet form under the basin-moment constraints. The
-result is a callable JAX function, so ``jax.grad`` gives its gradient and the
-rate functionals build on it directly.
-
-Quickstart::
-
-    import jax
-    jax.config.update("jax_enable_x64", True)   # the weight solve needs float64
-
-    from sliced_committor import fit_committor
-    q = fit_committor(samples, in_A=in_A, in_B=in_B, n_directions=256)
-    vals = q(points)
-
-Rates::
-
-    from sliced_committor import committor_rate
-    rate = committor_rate(q, samples, trajectory=traj, dt=dt, lag=lag)
-
-No ``beta`` argument: the committor is beta-invariant given the samples.
-Basin labels are bool arrays; define the states however you like.
+Enable JAX float64 and use :func:`fit` for the complete committor. The
+lower-level :func:`fit_committor` returns the clipped trial function.
 """
 
+from ._fit import Committor, FitSettings, fit, molecular_settings
 from .core._ebmc import Bootstrap, RepresentationError, Weights, bootstrap_weights, solve_weights
 from .core.committor import (
     CommittorFit,
@@ -64,6 +44,10 @@ from .rates import (
 )
 
 __all__ = [
+    "fit",
+    "molecular_settings",
+    "FitSettings",
+    "Committor",
     # the committor
     "fit_committor",
     "build_committor",
@@ -108,4 +92,4 @@ __all__ = [
     "PlateauWindow",
 ]
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"

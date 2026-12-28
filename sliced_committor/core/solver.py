@@ -660,6 +660,70 @@ def compute_sliced_committor(
             Enters the weight solve only (the 1D profiles are unchanged). Build
             it with :func:`sliced_committor.sincos_pullback_metric`.
     """
+    blocks = list(
+        _slice_blocks(
+            samples,
+            in_A=in_A,
+            in_B=in_B,
+            n_directions=n_directions,
+            n_bins=n_bins,
+            seed=seed,
+            binning_method=binning_method,
+            density_floor=density_floor,
+            n_min=n_min,
+            rd_kappa=rd_kappa,
+            rd_stiffness=rd_stiffness,
+            boundary_quantile=boundary_quantile,
+            direction_batch_size=direction_batch_size,
+            sample_weights=sample_weights,
+            directions=directions,
+            direction_sampling=direction_sampling,
+            feature_metric=feature_metric,
+        )
+    )
+    if len(blocks) == 1:
+        return blocks[0]
+
+    # The diagnostic API keeps the projections. The high-level fit consumes
+    # the same blocks one at a time and retains only the small 1D profiles.
+    def join(field):
+        return jnp.concatenate([getattr(block, field) for block in blocks])
+
+    fields = (
+        "directions",
+        "slice_coords",
+        "free_energies",
+        "committors_1d",
+        "boundary_indices",
+        "valid_mask",
+        "projected_samples",
+        "log_dirichlet",
+        "boundary_errors",
+    )
+    return blocks[0]._replace(**{field: join(field) for field in fields})
+
+
+def _slice_blocks(
+    samples,
+    *,
+    in_A,
+    in_B,
+    n_directions,
+    n_bins,
+    seed,
+    binning_method,
+    density_floor,
+    n_min,
+    rd_kappa,
+    direction_batch_size,
+    sample_weights,
+    direction_sampling,
+    feature_metric,
+    rd_stiffness=None,
+    boundary_quantile=1.0,
+    directions=None,
+):
+    """Validate once and draw all directions before splitting them into blocks."""
     samples = jnp.asarray(samples)
     if samples.ndim != 2:
         raise ValueError(f"samples must be 2-D (N, dim); got shape {samples.shape}")
@@ -778,39 +842,28 @@ def compute_sliced_committor(
         use_subsample,
         rd_stiffness,
     )
-    if direction_batch_size is None or direction_batch_size >= n_directions:
-        out = _slices(directions, inputs, settings)
-    else:
-        parts = [
-            _slices(directions[start : start + direction_batch_size], inputs, settings)
-            for start in range(0, n_directions, direction_batch_size)
-        ]
-        out = tuple(jnp.concatenate([p[k] for p in parts], axis=0) for k in range(len(parts[0])))
-
-    (
-        slice_coords,
-        free_energies,
-        committors_1d,
-        boundary_indices,
-        valid_mask,
-        log_dirichlet,
-        eps,
-        projected,
-    ) = out
-    return SlicedCommittorResult(
-        directions=directions,
-        slice_coords=slice_coords,
-        free_energies=free_energies,
-        committors_1d=committors_1d,
-        boundary_indices=boundary_indices,
-        valid_mask=valid_mask,
-        in_A=in_A,
-        in_B=in_B,
-        projected_samples=projected,
-        log_dirichlet=log_dirichlet,
-        boundary_errors=eps,
-        sample_weights=sample_weights,
-        axis=axis,
-        lda_info=lda_info,
-        feature_metric=feature_metric,
-    )
+    size = n_directions if direction_batch_size is None else direction_batch_size
+    if n_directions < 1 or size < 1:
+        raise ValueError("n_directions and direction_batch_size must be positive")
+    for start in range(0, n_directions, size):
+        theta = directions[start : start + size]
+        grid, energy, q, boundaries, valid, log_d, eps, projections = _slices(
+            theta, inputs, settings
+        )
+        yield SlicedCommittorResult(
+            directions=theta,
+            slice_coords=grid,
+            free_energies=energy,
+            committors_1d=q,
+            boundary_indices=boundaries,
+            valid_mask=valid,
+            in_A=in_A,
+            in_B=in_B,
+            projected_samples=projections,
+            log_dirichlet=log_d,
+            boundary_errors=eps,
+            sample_weights=sample_weights,
+            axis=axis,
+            lda_info=lda_info,
+            feature_metric=feature_metric,
+        )

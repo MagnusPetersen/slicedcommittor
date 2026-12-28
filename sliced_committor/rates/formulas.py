@@ -246,7 +246,7 @@ def committor_rate(
 
     * ``D_q=``: a profile you constructed, typically the Jacobian map
       :func:`committor_diffusion_from_cv` of a diffusion measured along the
-      biased coordinate (the paper's route), or the same map with
+      biased coordinate, or the same map with
       ``cv_grad_sq=1`` for an assumed configurational ``D0``.
     * ``trajectory=`` with ``dt=`` and ``lag=`` (and ``window_ids=`` for
       umbrella data, ``run_ids=`` for replicates): the Kramers-Moyal estimate
