@@ -45,6 +45,8 @@ autodoc_default_options = {
 autodoc_typehints = "description"
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
+# Named tuples already expose their fields as attributes. Document each field once.
+napoleon_use_ivar = True
 napoleon_use_admonition_for_examples = False
 napoleon_use_admonition_for_notes = False
 

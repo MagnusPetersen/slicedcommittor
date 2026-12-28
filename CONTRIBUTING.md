@@ -15,10 +15,11 @@ pre-commit install        # ruff, ruff format, and the em-dash check
 
 ```
 sliced_committor/
+  _fit.py      the high-level fit, settings and fitted level map
   core/        the committor: solver.py (slices), gram.py, _ebmc.py (the
                weight solve and the bootstrap), _halfset.py (the half-set
                filter, folds, held-out cap), _moments.py, committor.py
-               (the callable), directions.py, metric.py
+               (the callable), _stream.py (blockwise fit), directions.py, metric.py
   rates/       the {D_q, pi} pair: quantities.py, diffusion.py,
                formulas.py, _coordinate.py (Profile and its reducers),
                baselines.py, units.py
@@ -27,7 +28,7 @@ sliced_committor/
   tests/       one file per module, plus golden/ (frozen references)
 ```
 
-The dependency order is `umbrella -> rates -> core`; a test rejects an
+The high-level fit uses both `rates` and `core`. The dependency order is `umbrella -> rates -> core`, and a test rejects an
 import the other way.
 
 ## Tests

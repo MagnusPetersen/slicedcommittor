@@ -26,6 +26,8 @@ sys.path[0]. It is not part of the importable ``sliced_committor`` package.
 
 from __future__ import annotations
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 
 # ============================================================================
@@ -49,6 +51,14 @@ SOLVER_KWARGS = dict(
     density_floor=1e-3,
     rd_kappa=1e24,
 )
+
+
+def example_settings():
+    """The two-dimensional fit shared by the committor and rate examples."""
+    from sliced_committor import FitSettings
+
+    return FitSettings(n_directions=N_DIRECTIONS, n_bins=N_BINS, seed=SEED, **SOLVER_KWARGS)
+
 
 PDE_N_GRID = 300
 PDE_TOL = 1e-9
@@ -89,26 +99,14 @@ def potential_grad(xy):
 # Boltzmann sampler (stand-in for your MD / MCMC data)
 # ============================================================================
 def boltzmann_samples(n_samples=N_SAMPLES, n_grid=N_SAMPLE_GRID, beta=BETA, seed=SEED):
-    """Importance-sample the analytic Boltzmann density on a grid -> ``(N, 2)``.
-
-    In real use ``samples`` comes from MD, MCMC, or replica exchange; here we
-    draw from exp(-beta U) so the library stays usage-focused.
-    """
-    rng = np.random.default_rng(seed)
-    xs = np.linspace(*DOMAIN, n_grid)
-    ys = np.linspace(*DOMAIN, n_grid)
-    X, Y = np.meshgrid(xs, ys, indexing="xy")
-    log_rho = -beta * potential(X, Y)
-    log_rho -= log_rho.max()
-    p = np.exp(log_rho)
-    p /= p.sum()
-    idx = rng.choice(p.size, size=n_samples, replace=True, p=p.ravel())
-    rows, cols = np.divmod(idx, n_grid)
-    dx = xs[1] - xs[0]
-    dy = ys[1] - ys[0]
-    sx = xs[cols] + (rng.random(n_samples) - 0.5) * dx
-    sy = ys[rows] + (rng.random(n_samples) - 0.5) * dy
-    return np.stack([sx, sy], axis=1)
+    """Draw grid nodes with replacement as in the two-dimensional benchmark."""
+    axis = jnp.linspace(*DOMAIN, n_grid)
+    points = jnp.stack(jnp.meshgrid(axis, axis, indexing="ij"), axis=-1).reshape(-1, 2)
+    probabilities = jax.nn.softmax(-beta * potential(*points.T))
+    indices = jax.random.choice(
+        jax.random.PRNGKey(seed), len(points), (n_samples,), p=probabilities
+    )
+    return np.asarray(points[indices])
 
 
 # ============================================================================

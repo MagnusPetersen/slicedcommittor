@@ -34,6 +34,15 @@ jobs:
             --cov-report=term-missing \
             --cov-report=xml
 
+      - name: Test the installed wheel outside the checkout
+        if: matrix.python-version == '3.11'
+        run: |
+          python -m pip wheel --no-deps . --wheel-dir "$RUNNER_TEMP/dist"
+          python -m pip install --no-deps --force-reinstall "$RUNNER_TEMP"/dist/*.whl
+          cp sliced_committor/tests/test_fit.py "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP"
+          python -m pytest -q test_fit.py
+
       - name: Upload coverage
         if: matrix.python-version == '3.11'
         uses: actions/upload-artifact@v4

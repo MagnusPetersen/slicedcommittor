@@ -4,7 +4,7 @@ Companion to ``01_wolfe_quapp_2d.py``. The rate is a reduction of the
 committor-coordinate flux ``nu_R(q) = D_q(q) pi(q)``, and this script builds
 the pair ``{D_q, pi}`` every way the library offers, on one committor:
 
-    1. The committor in one call, ``fit_committor``.
+    1. The committor in one call, ``fit``.
     2. Dynamics: a window-stratified overdamped-Langevin swarm at a known
        mobility D0 (short independent segments seeded everywhere, since a
        single unbiased trajectory almost never visits the ~5.5 kT barrier).
@@ -44,16 +44,17 @@ from _wolfe_quapp import (
     HIGHLIGHT,
     N_DIRECTIONS,
     SEED,
-    SOLVER_KWARGS,
     STATE_RADIUS,
     apply_paper_style,
     boltzmann_samples,
+    example_settings,
     jacobi_committor_2d,
     potential,
     potential_grad,
 )
 
-import sliced_committor as sc
+from sliced_committor import fit
+from sliced_committor import rates as kinetics
 from sliced_committor.rates.baselines import pmf_kramers_rate
 
 apply_paper_style()
@@ -112,20 +113,12 @@ def main():
     # ------------------------------------------------------------------------
     # 1. the committor
     # ------------------------------------------------------------------------
-    print(f"[1] fit_committor on {N_SAMPLES:,} samples (M={N_DIRECTIONS})...")
+    print(f"[1] fit on {N_SAMPLES:,} samples (M={N_DIRECTIONS})...")
     samples = boltzmann_samples(n_samples=N_SAMPLES)
     in_A = np.linalg.norm(samples - CENTRE_A, axis=1) < STATE_RADIUS
     in_B = np.linalg.norm(samples - CENTRE_B, axis=1) < STATE_RADIUS
-    q, fit = sc.fit_committor(
-        samples,
-        in_A=in_A,
-        in_B=in_B,
-        n_directions=N_DIRECTIONS,
-        seed=SEED,
-        return_details=True,
-        **SOLVER_KWARGS,
-    )
-    print(f"    Dirichlet energy {fit.dirichlet_energy:.5f}; q(0, 0) = {float(q(np.zeros(2))):.3f}")
+    q = fit(samples, in_A=in_A, in_B=in_B, settings=example_settings())
+    print(f"    Variational flux {q.variational_flux:.5f}, q(0, 0) = {float(q(np.zeros(2))):.3f}")
 
     # ------------------------------------------------------------------------
     # 2. dynamics with a known mobility
@@ -149,9 +142,9 @@ def main():
     # ------------------------------------------------------------------------
     print("\n[3] The static ensemble:")
     qx = np.asarray(q(samples))
-    pi = sc.density(qx, n_bins=N_BINS)
-    rho_A, rho_B = sc.basin_populations(qx, in_A=in_A, in_B=in_B)
-    g_q = sc.committor_grad_sq(q, samples, n_bins=N_BINS)
+    pi = kinetics.density(qx, n_bins=N_BINS)
+    rho_A, rho_B = kinetics.basin_populations(qx, in_A=in_A, in_B=in_B)
+    g_q = kinetics.committor_grad_sq(q, samples, n_bins=N_BINS)
     print(
         f"    rho_A = {rho_A:.3f}, rho_B = {rho_B:.3f}; "
         f"<|grad q|^2>_q spans {np.nanmin(g_q.values):.3g} .. {np.nanmax(g_q.values):.3g}"
@@ -162,26 +155,30 @@ def main():
     # ------------------------------------------------------------------------
     print("\n[4] The committor-coordinate diffusion, three ways:")
     qt = np.asarray(q(traj))
-    scan = sc.lag_scan(
+    scan = kinetics.lag_scan(
         qt, dt=SWARM_DT, lags=(1, 2, 5, 10), window_ids=wids, n_bins=N_BINS, band=BAND
     )
     print(
         "    (a) lag scan of D_q on the band: "
         + ", ".join(f"lag {int(L)}: {v:.4f}" for L, v in zip(scan.levels, scan.values))
     )
-    D_q = {"measured": sc.diffusion_profile(qt, dt=SWARM_DT, lag=1, window_ids=wids, n_bins=N_BINS)}
+    D_q = {
+        "measured": kinetics.diffusion_profile(
+            qt, dt=SWARM_DT, lag=1, window_ids=wids, n_bins=N_BINS
+        )
+    }
 
     x_t = traj[:, 0]
-    D_x = sc.diffusion_profile(
+    D_x = kinetics.diffusion_profile(
         x_t, dt=SWARM_DT, lag=1, window_ids=wids, n_bins=N_BINS, span=(x_t.min(), x_t.max())
     )
     D_s = float(np.nanmedian(D_x.values))
-    g_s = sc.linear_response_grad_sq(samples[:, 0], samples)  # x is a feature: exactly 1
+    g_s = kinetics.linear_response_grad_sq(samples[:, 0], samples)  # x is a feature: exactly 1
     print(
         f"    (b) D along x: median {D_s:.4f} (input D0 = {D0}, {rel(D_s, D0):.1%} off); <|grad x|^2> = {g_s:.4f}"
     )
-    D_q["mapped"] = sc.committor_diffusion_from_cv(g_q, D_s=D_s, cv_grad_sq=g_s)
-    D_q["assumed"] = sc.committor_diffusion_from_cv(g_q, D_s=D0, cv_grad_sq=1.0)
+    D_q["mapped"] = kinetics.committor_diffusion_from_cv(g_q, D_s=D_s, cv_grad_sq=g_s)
+    D_q["assumed"] = kinetics.committor_diffusion_from_cv(g_q, D_s=D0, cv_grad_sq=1.0)
     print("    (c) the assumed D0 through the same map")
 
     # ------------------------------------------------------------------------
@@ -195,11 +192,14 @@ def main():
     )
 
     rates = {
-        name: {red: sc.rate_from_profiles(pi, D, rho_A, rho_B, reduction=red) for red in REDUCTIONS}
+        name: {
+            red: kinetics.rate_from_profiles(pi, D, rho_A, rho_B, reduction=red)
+            for red in REDUCTIONS
+        }
         for name, D in D_q.items()
     }
     x_s = samples[:, 0]
-    pi_x = sc.density(x_s, n_bins=60, span=(x_s.min(), x_s.max()))
+    pi_x = kinetics.density(x_s, n_bins=60, span=(x_s.min(), x_s.max()))
     kramers = pmf_kramers_rate(pi_x, D_x)
 
     print(f"\n[6] k_AB per constructor and reduction (exact k_AB* = {k_ref:.4g}):\n")
@@ -214,7 +214,7 @@ def main():
             f"{by_red[r]['k_AB']:>8.4g} {rel(by_red[r]['k_AB'], k_ref):>5.0%}" for r in REDUCTIONS
         )
         flat = by_red["plateau"]["flatness"]
-        cv = sc.flux_flatness(by_red["plateau"]["nu"], (0.2, 0.8))
+        cv = kinetics.flux_flatness(by_red["plateau"]["nu"], (0.2, 0.8))
         print(f"  {name:<10s}{cells}{flat:>10.3f}{cv:>9.3f}")
     print(
         f"  {'Kramers (x)':<10s}{kramers['k_AB']:>8.4g} {rel(kramers['k_AB'], k_ref):>5.0%}"

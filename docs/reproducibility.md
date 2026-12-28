@@ -44,7 +44,7 @@ regularisation and therefore the weights.
 basis, the weights under both ridge rules, the half-set regularised Gram
 matrices and the held-out cap on a two-basin fixture and on the paper's
 Wolfe-Quapp benchmark. The script that produced them,
-`freeze_1_0_references.py`, sits beside them as their provenance, and they
+`freeze_references.py`, sits beside them as their provenance, and they
 were produced with JAX 0.5.3. On that machine with that JAX, and only
 there, the tests hold the half-set weights to the bit and the scalar-ridge
 weights to `1e-13`: the strict tier, selected with
@@ -60,16 +60,22 @@ supported one.
 
 ## The paper
 
-The paper's figures and rate table are reproduced by the Zenodo record's
-self-contained package, which vendors this library, pins its environment
-(JAX 0.6.2) and checks every number against its reference outputs (`2e-3` relative on the scalars, `5e-3`
-absolute on the arrays, and the headline RMSE values to the last digit the
-paper prints). Pin the
-library version in a downstream regression suite:
+The [reproduction package](https://doi.org/10.5281/zenodo.21703983) carries
+its own library, data and scripts. Its default import path deliberately
+prefers that copy. To check a separately installed wheel, set
+`SCPAPER_USE_INSTALLED_LIB=1` before importing `scpaper` and inspect
+`scpaper.lib_version()`.
 
-```toml
-dependencies = ["sliced-committor==1.0.0", "jax==0.5.3"]
-```
+Version 1.1 exposes the complete fit. The release checks compare it with
+the paper's molecular committors at 1,024, 2,048 and 4,096 directions
+with seed 0. AIB9 and chignolin use the public inputs. Villin requires a
+separate trajectory licence. The chignolin rate calculation also needs
+the projected gradients at individual frames and a measured diffusion
+scale.
+
+For the diagnostic path, the strict tests require the original CPU,
+JAX 0.5.3 and the original BLAS thread settings. Changing the thread
+count alone can alter the last digits of the weights.
 
 ## Why no `beta` argument?
 
